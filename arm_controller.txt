@@ -1,0 +1,248 @@
+#include <Servo.h>
+
+//-------------- Pin Declarations------------//
+
+// Motor1 and Motor2 (previously linear actuators)
+#define MOTOR1_PWM 4
+#define MOTOR1_DIR 29
+#define MOTOR2_PWM 5
+#define MOTOR2_DIR 27
+
+//-----ARM Base - MOTOR-----------//
+#define BASE_DIR 33
+#define BASE_PWM 3
+
+//------ARM Wrist - BLDC----------//
+#define BLDC1_PWM 9
+#define BLDC1_DIR 49
+#define BLDC2_PWM 12
+#define BLDC2_DIR 41
+
+//------End_effector - SERVOS------//
+#define SERVO1_PIN 37   // existing servo signal pin
+#define SERVO2_PIN 35   // new servo signal pin (second servo)
+
+Servo myservo;
+Servo myservo2;
+int current_angle = 0;  // start position for servos
+
+//-------------- Servo limits ------------
+#define OPEN_MIN 0
+#define OPEN_MAX 35
+#define STEP_SIZE 1
+
+// Joystick parsing / controls
+float y_axis = 0;
+float z_axis = 0;
+const float JOYSTICK_DEADZONE = 0.12;   // reduced sensitivity: adjust if needed
+const int MIN_PWM = 60;                 // minimum PWM to overcome driver deadzone
+const int MAX_PWM = 255;
+int buttons[9] = {0};
+
+// Helper: convert joystick y (-1..1) to direction + pwm (0..255)
+void driveMotorFromAxis(float y, uint8_t pwmPin, uint8_t dirPin) {
+  float ay = y;
+  if (fabs(ay) <= JOYSTICK_DEADZONE) {
+    // Stop
+    analogWrite(pwmPin, 0);
+    digitalWrite(dirPin, LOW);
+    return;
+  }
+  // direction convention: y < 0 -> forward (same as your earlier code)
+  bool forward = (ay < 0.0f);
+  digitalWrite(dirPin, forward ? HIGH : LOW);
+
+  // map magnitude from (deadzone..1.0) to (MIN_PWM..MAX_PWM)
+  float mag = (fabs(ay) - JOYSTICK_DEADZONE) / (1.0f - JOYSTICK_DEADZONE);
+  if (mag < 0.0f) mag = 0.0f;
+  if (mag > 1.0f) mag = 1.0f;
+  int pwmVal = MIN_PWM + int(mag * (MAX_PWM - MIN_PWM));
+  analogWrite(pwmPin, pwmVal);
+}
+
+// Move both motors together (default)
+void moveBothMotors(float y) {
+  driveMotorFromAxis(y, MOTOR1_PWM, MOTOR1_DIR);
+  driveMotorFromAxis(y, MOTOR2_PWM, MOTOR2_DIR);
+}
+
+// Move motor1 only
+void moveMotor1(float y) {
+  driveMotorFromAxis(y, MOTOR1_PWM, MOTOR1_DIR);
+  // stop motor2
+  analogWrite(MOTOR2_PWM, 0);
+  digitalWrite(MOTOR2_DIR, LOW);
+}
+
+// Move motor2 only
+void moveMotor2(float y) {
+  driveMotorFromAxis(y, MOTOR2_PWM, MOTOR2_DIR);
+  // stop motor1
+  analogWrite(MOTOR1_PWM, 0);
+  digitalWrite(MOTOR1_DIR, LOW);
+}
+
+// Base BLDC Control (kept similar to your logic)
+void moveBaseBLDC(float z) {
+ if(buttons[0]==1){
+  if ((z > (0.15f)) && (buttons[0] == 1)) {
+      digitalWrite(BASE_DIR, LOW);
+      analogWrite(BASE_PWM, MAX_PWM);
+  } else if ((z < (-0.15f)) && (buttons[0] == 1)) {
+      digitalWrite(BASE_DIR, HIGH);
+      analogWrite(BASE_PWM, MAX_PWM);
+  } else  {
+      analogWrite(BASE_PWM, 0);
+      digitalWrite(BASE_DIR, LOW);
+  }
+ }
+ else {
+      analogWrite(BASE_PWM, 0);
+      digitalWrite(BASE_DIR, LOW);
+ }
+ }
+
+
+// End-effector BLDC presets (unchanged)
+void moveEndEffector_ONE(){
+  digitalWrite(BLDC1_PWM, LOW);
+  digitalWrite(BLDC1_DIR, LOW);
+  digitalWrite(BLDC2_PWM, LOW);
+  digitalWrite(BLDC2_DIR, HIGH);
+}
+void moveEndEffector_TWO(){
+  digitalWrite(BLDC1_PWM, LOW);
+  digitalWrite(BLDC1_DIR, LOW);
+  digitalWrite(BLDC2_PWM, LOW);
+  digitalWrite(BLDC2_DIR, LOW);
+}
+void moveEndEffector_THREE(){
+  digitalWrite(BLDC1_PWM, LOW);
+  digitalWrite(BLDC1_DIR, HIGH);
+  digitalWrite(BLDC2_PWM, LOW);
+  digitalWrite(BLDC2_DIR, HIGH);
+}
+void moveEndEffector_FOUR(){
+  digitalWrite(BLDC1_PWM, LOW);
+  digitalWrite(BLDC1_DIR, HIGH);
+  digitalWrite(BLDC2_PWM, LOW);
+  digitalWrite(BLDC2_DIR, LOW);
+}
+void moveEndEffector_STOP(){
+  analogWrite(BLDC1_PWM, 255);
+  digitalWrite(BLDC1_DIR, LOW);
+  analogWrite(BLDC2_PWM, 255);
+  digitalWrite(BLDC2_DIR, LOW);
+}
+
+// Servo control: BOTH servos will be written the same angle
+void end_open(){
+  if (current_angle + STEP_SIZE <= OPEN_MAX) {
+    current_angle += STEP_SIZE;
+    myservo.write(current_angle);
+    myservo2.write(current_angle); // mirror to second servo
+  }
+}
+void end_close(){
+  if (current_angle - STEP_SIZE >= OPEN_MIN) {
+    current_angle -= STEP_SIZE;
+    myservo.write(current_angle);
+    myservo2.write(current_angle); // mirror to second servo
+  }
+}
+void end_stop(){
+  myservo.write(current_angle);
+  myservo2.write(current_angle);
+}
+
+void setup() {
+  // Attach servos
+  myservo.attach(SERVO1_PIN);
+  myservo2.attach(SERVO2_PIN);
+  myservo.write(current_angle);
+  myservo2.write(current_angle);
+
+  // Motor pins
+  pinMode(MOTOR1_PWM, OUTPUT);
+  pinMode(MOTOR1_DIR, OUTPUT);
+  pinMode(MOTOR2_PWM, OUTPUT);
+  pinMode(MOTOR2_DIR, OUTPUT);
+
+  pinMode(BASE_DIR, OUTPUT);
+  pinMode(BASE_PWM, OUTPUT);
+
+  pinMode(BLDC1_PWM, OUTPUT);
+  pinMode(BLDC1_DIR, OUTPUT);
+  pinMode(BLDC2_PWM, OUTPUT);
+  pinMode(BLDC2_DIR, OUTPUT);
+
+  analogWrite(MOTOR1_PWM, 0);
+  analogWrite(MOTOR2_PWM, 0);
+  analogWrite(BASE_PWM, 0);
+  moveEndEffector_STOP();
+
+  Serial.begin(9600);
+}
+
+void loop() {
+  if (Serial.available() > 0) {
+    String data = Serial.readStringUntil('\n');
+
+    // Parse the data into individual values
+    float y = data.substring(0, data.indexOf(' ')).toFloat();
+    data = data.substring(data.indexOf(' ') + 1);
+    float z = data.substring(0, data.indexOf(' ')).toFloat();
+    data = data.substring(data.indexOf(' ') + 1);
+
+    // Parse button values
+    for (int i = 0; i < 9; i++) {
+      int nextSpace = data.indexOf(' ');
+      if (nextSpace == -1) nextSpace = data.length();
+      buttons[i] = data.substring(0, nextSpace).toInt();
+      if (nextSpace >= (int)data.length()) data = "";
+      else data = data.substring(nextSpace + 1);
+    }
+
+    // Decide motor control mode:
+    // Priority: if button2 pressed -> motor1 only; else if button3 pressed -> motor2 only; else default both motors
+    // Control actuators based on y-axis value and button presses
+      if ((buttons[0] == 0) && (buttons[1] == 1) && ((buttons[3] == 0) && (buttons[2] == 0) && (buttons[4] == 0) && (buttons[5] == 0) && (buttons[6] == 0) && (buttons[7] == 0) && (buttons[8] == 0))) {
+        moveMotor1(y);
+      } else if ((buttons[0] == 1) && (buttons[1] == 0) && ((buttons[3] == 0) && (buttons[2] == 0) && (buttons[4] == 0) && (buttons[5] == 0) && (buttons[6] == 0) && (buttons[7] == 0) && (buttons[8] == 0))) {
+        moveMotor2(y);
+      } else if ((buttons[0] == 0) && (buttons[1] == 0) && ((buttons[3] == 0) && (buttons[2] == 0) && (buttons[4] == 0) && (buttons[5] == 0) && (buttons[6] == 0) && (buttons[7] == 0) && (buttons[8] == 0))) {
+        moveBothMotors(y);
+      }
+
+      // Control BLDC base motor based on z-axis value
+    // if(z && (buttons[0] == 1) && (buttons[1] == 0)){
+    //   moveBaseBLDC(z);
+    // }
+    // if(z && (buttons[0] == 0) && (buttons[1] == 0)){
+    //   moveBaseBLDC(z);
+    // }
+    moveBaseBLDC(z);
+
+    // End effector BLDCs / servos
+    if ((buttons[0]) || (buttons[1]) || (buttons[2]) || (buttons[3]) || (buttons[4]) || (buttons[5]) || (buttons[6]) || (buttons[7]) || (buttons[8])) {
+      if ((buttons[4] == 1) && (buttons[3] == 0) && (buttons[2] == 0) && (buttons[5] == 0) && (buttons[6] == 0) && (buttons[7] == 0) && (buttons[8] == 0)) {
+        moveEndEffector_ONE(); 
+      } else if ((buttons[2] == 1) && (buttons[3] == 0) && (buttons[4] == 0) && (buttons[5] == 0) && (buttons[6] == 0) && (buttons[7] == 0) && (buttons[8] == 0)) {
+        moveEndEffector_TWO();
+      } else if ((buttons[3] == 1) && (buttons[4] == 0) && (buttons[2] == 0) && (buttons[5] == 0) && (buttons[6] == 0) && (buttons[7] == 0) && (buttons[8] == 0)) {
+        moveEndEffector_THREE();
+      } else if ((buttons[5] == 1) && (buttons[2] == 0) && (buttons[4] == 0) && (buttons[3] == 0) && (buttons[6] == 0) && (buttons[7] == 0) && (buttons[8] == 0)) {
+        moveEndEffector_FOUR();
+      } else if ((buttons[6] == 1) && (buttons[2] == 0) && (buttons[4] == 0) && (buttons[5] == 0) && (buttons[3] == 0) && (buttons[7] == 0) && (buttons[8] == 0)) {
+        end_open();
+      } else if ((buttons[7] == 1) && (buttons[2] == 0) && (buttons[4] == 0) && (buttons[5] == 0) && (buttons[6] == 0) && (buttons[3] == 0) && (buttons[8] == 0)) {
+        end_close();
+      } else {
+        moveEndEffector_STOP();
+      }
+    } else {
+      moveEndEffector_STOP();
+      end_stop();
+    }
+  } // Serial.available
+} // loop
